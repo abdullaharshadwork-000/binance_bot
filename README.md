@@ -139,6 +139,19 @@ local `.env`. The configured model reviews BUY signals and can reduce confidence
 by up to 0.10. A request failure leaves the original confidence in place.
 The `--paper` validation shortcut forces the advisor off.
 
+## Dashboard settings
+
+Open **Settings** in the local dashboard to save the trading mode, API credentials,
+and risk limits in the project's ignored `.env` file. Empty credential inputs keep
+saved keys. When changing between exchange modes, enter the Binance key and secret
+for the selected environment. Keep withdrawal access disabled on trading keys.
+
+Stop the engine and restart the dashboard to apply saved changes. Launch
+`python run.py` to use the saved mode. The `--paper` shortcut always forces paper
+simulation and turns off the OpenAI advisor and adaptive learning for that launch.
+Live orders still require `LIVE_PROTECTION_VALIDATED=true` after Testnet validation.
+Saving settings does not start trading.
+
 ## Trading modes
 
 - `paper`: real market data; simulated fills.

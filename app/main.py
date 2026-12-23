@@ -1,11 +1,13 @@
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.agents.multi_orchestrator import MultiSymbolTradingManager
 from app.config import SUPPORTED_INTERVALS, get_settings
+from app.dashboard_settings import read_dashboard_settings, save_dashboard_settings
 from app.logging_setup import configure_logging
 from app.security import trading_control_denial_reason
 from app.strategy.indicators import ema
@@ -327,6 +329,30 @@ async def status(symbol: str | None = None):
         "learning": data["learning"],
         "engine_error": data["engine_error"],
     }
+
+
+@app.get("/bot/settings")
+async def settings_form(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return read_dashboard_settings(settings, Path(".env"))
+
+
+@app.post("/bot/settings")
+async def update_settings_form(request: Request):
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        raise HTTPException(status_code=415, detail="Send settings as JSON.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > 8192:
+            raise HTTPException(status_code=413, detail="Settings request is too large.")
+        data.extend(chunk)
+    try:
+        save_dashboard_settings(bytes(data), settings, Path(".env"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except OSError:
+        raise HTTPException(status_code=500, detail="Could not save the local .env file.") from None
+    return JSONResponse({"restart_required": True}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/bot/universe/refresh")

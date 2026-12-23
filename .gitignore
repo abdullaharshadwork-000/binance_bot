@@ -3,6 +3,7 @@
 
 # Environment secrets
 .env
+.env.*.tmp
 
 # Python cache
 __pycache__/

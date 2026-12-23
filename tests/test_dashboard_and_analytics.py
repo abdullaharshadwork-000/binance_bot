@@ -8,7 +8,7 @@ def test_dashboard_has_plain_language_sections():
     assert "Recent Portfolio Trades" in DASHBOARD_HTML
     assert "What the Dashboard Means" in DASHBOARD_HTML
     assert "Market watchlist" in DASHBOARD_HTML
-    assert "UNIVERSE SCANNER" in DASHBOARD_HTML
+    assert 'href="#watchlist"' in DASHBOARD_HTML
     assert "Start trading" in DASHBOARD_HTML
     assert "Discover top markets" in DASHBOARD_HTML
     assert "Search symbol" in DASHBOARD_HTML
