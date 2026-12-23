@@ -47,7 +47,7 @@ QUOTE_ASSET=USDT
 
 # Rank the top liquid Spot markets instead of limiting the bot to a fixed list.
 UNIVERSE_MODE=top_volume
-UNIVERSE_MAX_SYMBOLS=15
+UNIVERSE_MAX_SYMBOLS=30
 UNIVERSE_MIN_QUOTE_VOLUME=1000000
 UNIVERSE_REFRESH_MINUTES=60
 UNIVERSE_PINNED_SYMBOLS=
@@ -103,15 +103,41 @@ python run.py
 Before `python run.py`, add **Binance Spot Testnet** API credentials to `.env`;
 `.env.example` defaults to `MODE=testnet` and intentionally contains blank keys.
 To run without credentials or exchange orders, use `python run.py --paper` instead.
-The sample universe scans eligible markets by 24-hour quote volume (15 maximum,
+The sample universe scans eligible markets by 24-hour quote volume (30 maximum,
 minimum 1,000,000 quote units) rather than trading only the old four-symbol list.
-This broadens market coverage; it does not imply higher or guaranteed returns.
+The sample config supplies an editable allowlist of 40 base assets. If you have
+an existing `.env` with a fixed list or a lower limit, set
+`UNIVERSE_MODE=top_volume`, `UNIVERSE_MAX_SYMBOLS=30`, and copy or edit
+`UNIVERSE_ALLOWED_BASES` from `.env.example`. Keep only approved symbols in
+`SYMBOLS` and `UNIVERSE_PINNED_SYMBOLS`. Positions and unresolved orders in
+markets removed from discovery stay monitored for recovery. Those markets
+cannot open a new position unless they qualify again or are pinned.
 
 Open `http://127.0.0.1:8000`.
 
 ## How adaptation works
 
 The learning component uses fixed rules over recent closed trades to adjust the entry confidence threshold and risk multiplier. It does not train a predictive model or rewrite the strategy. Poor results tighten the threshold and reduce sizing; stronger results can restore sizing up to the configured baseline. Adaptation in live mode requires `ALLOW_ADAPTIVE_LIVE=true`.
+
+### Offline BTCUSDT model
+
+Train a four-hour return model with consecutive BTCUSDT 1h ZIP archives from
+[Binance Public Data](https://data.binance.vision/?prefix=data/spot/monthly/klines/BTCUSDT/1h/).
+
+```powershell
+python train_market_model.py data/BTCUSDT-1h-2026-09.zip data/BTCUSDT-1h-2026-10.zip data/BTCUSDT-1h-2026-11.zip
+```
+
+The trainer writes `data/btcusdt_1h_model.json` with coefficients and error on a
+chronological holdout. It compares the model with a zero-return forecast.
+The artifact is for offline evaluation.
+
+### OpenAI entry advisor
+
+Set `ENABLE_LLM_ADVISOR=true` and add your project's `OPENAI_API_KEY` to your
+local `.env`. The configured model reviews BUY signals and can reduce confidence
+by up to 0.10. A request failure leaves the original confidence in place.
+The `--paper` validation shortcut forces the advisor off.
 
 ## Trading modes
 
@@ -159,7 +185,8 @@ Additional settings (defaults apply without changing an existing `.env`):
 | Setting | Default | Effect |
 |---|---|---|
 | `UNIVERSE_MODE` | `configured` in code; `top_volume` in `.env.example` | Choose a fixed list or a rolling 24-hour quote-volume-ranked Spot universe. |
-| `UNIVERSE_MAX_SYMBOLS` | `15` | Maximum dynamically ranked markets (manual pins and tracked positions are retained). |
+| `UNIVERSE_ALLOWED_BASES` | empty | Optional comma-separated set of approved base assets for dynamic discovery and manual pins. |
+| `UNIVERSE_MAX_SYMBOLS` | `30` | Maximum dynamically ranked markets (manual pins and tracked positions are retained). |
 | `UNIVERSE_MIN_QUOTE_VOLUME` | `1,000,000` | Minimum 24-hour quote turnover for dynamically selected pairs. |
 | `UNIVERSE_REFRESH_MINUTES` | `60` | Minimum refresh interval while stopped; explicit dashboard refresh and Start refresh immediately. |
 | `UNIVERSE_PINNED_SYMBOLS` | empty | Comma-separated manual Spot pairs to keep in addition to the volume-ranked set. |

@@ -91,7 +91,11 @@ def test_dynamic_universe_parser_normalizes_pins_and_exclusions():
     assert settings.excluded_base_assets == {"USDC", "BUSD"}
 
 
-def test_discovery_ranks_quote_volume_and_filters_non_spot_wrappers():
+@pytest.mark.parametrize(("allowed", "expected"), [
+    (set(), ["ETHUSDT", "BTCUSDT"]),
+    ({"btc", "USDC", "DOGE", "XRP"}, ["BTCUSDT"]),
+])
+def test_discovery_ranks_quote_volume_and_filters_non_spot_wrappers(allowed, expected):
     async def scenario():
         client = BinanceClient(Settings(_env_file=None))
         client._request = AsyncMock(side_effect=[
@@ -117,10 +121,13 @@ def test_discovery_ranks_quote_volume_and_filters_non_spot_wrappers():
         result = await client.discover_top_volume_symbols(
             "USDT", limit=5, min_quote_volume=1_000_000,
             excluded_bases={"USDC", "FDUSD"},
+            allowed_bases=allowed,
         )
-        assert [item["symbol"] for item in result] == ["ETHUSDT", "BTCUSDT"]
-        assert result[0]["quote_volume"] == 12_000_000
-        assert result[0]["price_change_percent"] == -1.0
+        assert [item["symbol"] for item in result] == expected
+        eth = next((item for item in result if item["symbol"] == "ETHUSDT"), None)
+        if eth is not None:
+            assert eth["quote_volume"] == 12_000_000
+            assert eth["price_change_percent"] == -1.0
         client._request.assert_any_await("GET", "/api/v3/exchangeInfo")
         client._request.assert_any_await("GET", "/api/v3/ticker/24hr")
         await client.close()
@@ -238,9 +245,15 @@ def test_dynamic_refresh_keeps_tracked_positions_and_adds_ranked_pairs(tmp_path)
         assert result["ready"] is True
         assert manager.symbols == ["ETHUSDT", "SOLUSDT", "ADAUSDT", "BTCUSDT"]
         assert manager.get_bot("BTCUSDT") is btc
+        submit = AsyncMock()
+        blocked = await manager.portfolio.execute_entry("BTCUSDT", submit)
+        assert blocked.success is False
+        assert "recovery" in blocked.message
+        submit.assert_not_awaited()
         assert manager.portfolio.symbols == manager.symbols
         assert result["markets"][0]["quote_volume"] == 20_000_000.0
         assert result["markets"][2]["pinned"] is True
+        assert result["markets"][3]["recovery_only"] is True
         assert manager.portfolio.db.saved_trading_universe(mode="paper") == manager.symbols
         assert manager.overview()[0]["universe_rank"] == 1
         for bot in manager.bots.values():
@@ -288,3 +301,14 @@ def test_configured_universe_refresh_is_offline_and_stable(tmp_path):
     assert manager.symbols == ["BTCUSDT", "ETHUSDT"]
     assert result["ready"] is True
     assert result["mode"] == "configured"
+
+
+def test_approved_base_list_normalizes_assets_and_rejects_outside_pins():
+    settings = Settings(_env_file=None, universe_mode="top_volume", universe_allowed_bases=" btc, ETH, BTC ")
+    assert settings.allowed_base_assets == {"BTC", "ETH"}
+    assert settings.universe_max_symbols == 30
+    with pytest.raises(ValueError, match="outside UNIVERSE_ALLOWED_BASES"):
+        Settings(
+            _env_file=None, universe_mode="top_volume",
+            universe_allowed_bases="BTC,ETH", universe_pinned_symbols="SOLUSDT",
+        )

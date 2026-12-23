@@ -1,11 +1,12 @@
 import json
+import math
 
 from app.config import Settings
 from app.models import StrategySignal
 
 
 class LLMAdvisor:
-    """Optional advisory agent. It cannot execute orders and can only adjust confidence by +/- 0.10."""
+    """Optional advisory agent. It cannot execute orders and can only adjust confidence by up to 0.10 downward."""
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -17,7 +18,6 @@ class LLMAdvisor:
         try:
             from openai import AsyncOpenAI
 
-            client = AsyncOpenAI(api_key=self.settings.openai_api_key)
             prompt = {
                 "task": "Review a technical trading signal. Return JSON only.",
                 "constraints": [
@@ -31,10 +31,14 @@ class LLMAdvisor:
                 "features": signal.features,
                 "output_schema": {"adjustment": 0.0, "reason": "short explanation"},
             }
-            response = await client.responses.create(
-                model=self.settings.openai_model,
-                input=json.dumps(prompt),
-            )
+            async with AsyncOpenAI(
+                api_key=self.settings.openai_api_key, timeout=5.0, max_retries=0
+            ) as client:
+                response = await client.responses.create(
+                    model=self.settings.openai_model,
+                    input=json.dumps(prompt, allow_nan=False),
+                    store=False,
+                )
             text = response.output_text.strip()
             if text.startswith("```"):
                 text = text.strip("`")
@@ -43,7 +47,10 @@ class LLMAdvisor:
             data = json.loads(text)
             # The LLM may veto or reduce confidence, but it must never turn a
             # deterministic non-qualifying setup into an entry.
-            adjustment = max(-0.10, min(0.0, float(data.get("adjustment", 0))))
+            adjustment = float(data["adjustment"])
+            if not math.isfinite(adjustment):
+                raise ValueError("Non-finite adjustment")
+            adjustment = max(-0.10, min(0.0, adjustment))
             return adjustment, str(data.get("reason", "LLM review"))[:300]
         except Exception as exc:
-            return 0.0, f"LLM advisor unavailable: {exc}"
+            return 0.0, f"LLM advisor unavailable: {type(exc).__name__}"

@@ -252,7 +252,7 @@ class TradingOrchestrator:
 
         llm_adjustment = 0.0
         llm_reason = "Not requested"
-        if signal.side != SignalSide.HOLD:
+        if signal.side == SignalSide.BUY:
             llm_adjustment, llm_reason = await self.llm.confidence_adjustment(signal)
             signal.confidence = max(
                 0.0,

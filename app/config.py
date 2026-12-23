@@ -33,10 +33,11 @@ class Settings(BaseSettings):
     # permanently hard-coded SYMBOLS list. SYMBOLS and UNIVERSE_PINNED_SYMBOLS
     # remain optional manual inclusions when top_volume mode is selected.
     universe_mode: Literal["configured", "top_volume"] = "configured"
-    universe_max_symbols: int = Field(default=15, ge=1, le=30)
+    universe_max_symbols: int = Field(default=30, ge=1, le=30)
     universe_min_quote_volume: float = Field(default=1_000_000.0, ge=0)
     universe_refresh_minutes: int = Field(default=60, ge=5, le=1440)
     universe_pinned_symbols: str = ""
+    universe_allowed_bases: str = ""
     universe_excluded_bases: str = "USDC,BUSD,FDUSD,TUSD,USDP,DAI,USDE,USDD,USD1"
 
     interval: str = "15m"
@@ -116,12 +117,16 @@ class Settings(BaseSettings):
         if not parsed_symbols:
             raise ValueError("At least one trading symbol is required")
         if self.universe_mode == "top_volume":
+            allowed_bases = self.allowed_base_assets
             for symbol in [*self.configured_symbols, *self.pinned_trading_symbols]:
-                if self.base_for_symbol(symbol) is None:
+                base = self.base_for_symbol(symbol)
+                if base is None:
                     raise ValueError(
                         f"Pinned universe symbol {symbol} must end with "
                         f"QUOTE_ASSET={self.quote_asset}"
                     )
+                if allowed_bases and base not in allowed_bases:
+                    raise ValueError(f"Pinned universe symbol {symbol} is outside UNIVERSE_ALLOWED_BASES")
         if self.account_max_age_seconds < self.account_refresh_seconds:
             raise ValueError("ACCOUNT_MAX_AGE_SECONDS must cover ACCOUNT_REFRESH_SECONDS")
 
@@ -218,6 +223,10 @@ class Settings(BaseSettings):
     @property
     def pinned_trading_symbols(self) -> list[str]:
         return self._parse_symbol_list(self.universe_pinned_symbols)
+
+    @property
+    def allowed_base_assets(self) -> set[str]:
+        return set(self._parse_symbol_list(self.universe_allowed_bases))
 
     @property
     def excluded_base_assets(self) -> set[str]:

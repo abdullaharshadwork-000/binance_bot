@@ -23,6 +23,7 @@ class PortfolioCoordinator:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.symbols = settings.trading_symbols
+        self.recovery_only_symbols: set[str] = set()
         self.db = TradingDB(settings.database_path)
         self.db.init()
         self._entry_lock = asyncio.Lock()
@@ -358,6 +359,10 @@ class PortfolioCoordinator:
         async with self._entry_lock:
             if symbol not in self.symbols:
                 return ExecutionResult("BUY", False, "Symbol is outside the configured trading list")
+            if symbol in self.recovery_only_symbols:
+                return ExecutionResult(
+                    "BUY", False, "Market is retained for position and order recovery", {"order_submitted": False}
+                )
             pause_reason = self.loss_pause_reason()
             if pause_reason is not None:
                 return ExecutionResult("BUY", False, pause_reason, {"order_submitted": False})
@@ -473,6 +478,7 @@ class MultiSymbolTradingManager:
         self._universe_last_attempt_monotonic = time.monotonic()
 
         metadata: dict[str, dict] = {}
+        recovery_only: set[str] = set()
         if self.settings.universe_mode == "top_volume":
             discovery = BinanceClient(self.settings)
             try:
@@ -481,6 +487,7 @@ class MultiSymbolTradingManager:
                     limit=self.settings.universe_max_symbols,
                     min_quote_volume=self.settings.universe_min_quote_volume,
                     excluded_bases=self.settings.excluded_base_assets,
+                    allowed_bases=self.settings.allowed_base_assets,
                 )
                 metadata = {item["symbol"]: item for item in ranked}
                 ordered = [item["symbol"] for item in ranked]
@@ -524,8 +531,10 @@ class MultiSymbolTradingManager:
                         "changing the market universe"
                     )
                 if symbol not in metadata:
+                    recovery_only.add(symbol)
                     metadata[symbol] = {
                         "symbol": symbol,
+                        "recovery_only": True,
                         "base_asset": self.settings.base_for_symbol(symbol),
                         "quote_asset": self.settings.quote_asset,
                         "quote_volume": 0.0,
@@ -579,6 +588,7 @@ class MultiSymbolTradingManager:
         self.bots = next_bots
         self.portfolio.bots = self.bots
         self.portfolio.symbols = list(selected)
+        self.portfolio.recovery_only_symbols = recovery_only
         if universe_changed:
             self.portfolio.invalidate_account()
         self.portfolio.db.save_trading_universe(

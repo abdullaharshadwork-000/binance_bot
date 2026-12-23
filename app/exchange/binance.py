@@ -194,6 +194,7 @@ class BinanceClient:
         limit: int = 15,
         min_quote_volume: float = 1_000_000.0,
         excluded_bases: set[str] | None = None,
+        allowed_bases: set[str] | None = None,
     ) -> list[dict]:
         """Return the most liquid eligible Spot pairs for one quote asset.
 
@@ -224,7 +225,8 @@ class BinanceClient:
             for item in (tickers if isinstance(tickers, list) else [])
         }
         excluded = {str(asset).strip().upper() for asset in (excluded_bases or set())}
-        excluded.update({quote})
+        excluded.add(quote)
+        allowed = {asset.strip().upper() for asset in (allowed_bases or set())}
         candidates: list[dict] = []
         leveraged_suffixes = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
 
@@ -236,9 +238,10 @@ class BinanceClient:
                 or not base
                 or market.get("quoteAsset") != quote
                 or market.get("status") != "TRADING"
-                or market.get("isSpotTradingAllowed") is False
+                or market.get("isSpotTradingAllowed") is not True
                 or "MARKET" not in market.get("orderTypes", [])
                 or base in excluded
+                or (allowed and base not in allowed)
                 or base.endswith(leveraged_suffixes)
             ):
                 continue
